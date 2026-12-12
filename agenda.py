@@ -59,7 +59,7 @@ def wis_rwgps_rit(rit_id):
         return f"De rit kon niet worden verwijderd (HTTP {response.status_code})."
 
     gecachte_ritten = st.session_state.get("gecachete_ritten_lijst")
-    if isinstance(gecachete_ritten, list):
+    if isinstance(gecachte_ritten, list):
         st.session_state["gecachete_ritten_lijst"] = [
             rit for rit in gecachte_ritten if rit.get("id") != rit_id
         ]
