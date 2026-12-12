@@ -504,7 +504,14 @@ def mooie_ticks(d0, d1):
     return [float(v) for v in np.arange(np.ceil(d0 / stap) * stap, d1 + 1e-9, stap)]
 
 
-def toon_rit_analyse(rit_meta, rit_naam, inst, laad_rit_data_fn, alle_ritten=None):
+def toon_rit_analyse(
+    rit_meta,
+    rit_naam,
+    inst,
+    laad_rit_data_fn,
+    alle_ritten=None,
+    wis_rit_fn=None,
+):
     st.markdown("""<style>
         .cx-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 12px; }
         .cx-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
@@ -518,7 +525,20 @@ def toon_rit_analyse(rit_meta, rit_naam, inst, laad_rit_data_fn, alle_ritten=Non
         .cx-banner-tag { color:#4ade80; font-size:.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.04em; }
         .cx-banner-datum { color:#cbd5e1; font-size:.92rem; font-weight:700; }
         .cx-banner-titel { color:#fff; font-size:1.55rem; font-weight:800; margin:4px 0 12px 0; line-height:1.2; }
-        .cx-banner-meta { display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px 24px; border-top:1px solid rgba(74,222,128,.18); padding-top:10px; }
+        .cx-banner-meta { display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px 24px; border-top:1px solid rgba(74,222,128,.18); padding-top:10px; padding-right:150px; }
+        div[data-testid="stVerticalBlock"]:has(> .stElementContainer .cx-banner) { position:relative; }
+        div[data-testid="stVerticalBlock"]:has(> .stElementContainer .cx-banner) > .stElementContainer:has(button) {
+            position:absolute !important;
+            right:22px;
+            bottom:14px;
+            z-index:10;
+        }
+        div[data-testid="stVerticalBlock"]:has(> .stElementContainer .cx-banner) > .stElementContainer:has(button) button {
+            background:#16a34a !important;
+            border-color:#22c55e !important;
+            color:#ffffff !important;
+            font-weight:700 !important;
+        }
         .cx-bm { display:flex; flex-direction:column; gap:2px; }
         .cx-bm-l { color:#64748b; font-size:.64rem; font-weight:700; text-transform:uppercase; }
         .cx-bm-w { color:#e2e8f0; font-size:.98rem; font-weight:700; }
@@ -607,13 +627,26 @@ def toon_rit_analyse(rit_meta, rit_naam, inst, laad_rit_data_fn, alle_ritten=Non
         f'<div class="cx-bm"><span class="cx-bm-l">{html.escape(l)}</span><span class="cx-bm-w">{html.escape(w)}</span></div>'
         for l, w in banner_items
     )
-    st.markdown(
-        f'<div class="cx-banner"><div class="cx-banner-top"><span class="cx-banner-tag">Workout voltooid</span>'
-        f'<span class="cx-banner-datum">{html.escape(rit_datum_nl)}</span></div>'
-        f'<div class="cx-banner-titel">{html.escape(rit_titel)}</div>'
-        f'<div class="cx-banner-meta">{banner_meta}</div></div>',
-        unsafe_allow_html=True,
-    )
+    with st.container(key="cx-rit-banner"):
+        st.markdown(
+            f'<div class="cx-banner"><div class="cx-banner-top"><span class="cx-banner-tag">Workout voltooid</span>'
+            f'<span class="cx-banner-datum">{html.escape(rit_datum_nl)}</span></div>'
+            f'<div class="cx-banner-titel">{html.escape(rit_titel)}</div>'
+            f'<div class="cx-banner-meta">{banner_meta}</div></div>',
+            unsafe_allow_html=True,
+        )
+        if wis_rit_fn is not None:
+            if st.button("Wis deze Rit", key=f"wis_rit_{rit_meta['id']}", type="primary"):
+                resultaat = wis_rit_fn(rit_meta["id"])
+                if resultaat is None or resultaat is True:
+                    st.session_state.pop("actieve_rit_id", None)
+                    st.rerun()
+                else:
+                    st.error(
+                        resultaat
+                        if isinstance(resultaat, str)
+                        else "De rit kon niet worden verwijderd."
+                    )
 
     st.markdown(
         '<div class="cx-kop">Hoogtepunten <span><b style="color:#fbbf24;">Goud</b> = beste, <b style="color:#cbd5e1;">Zilver</b> = tweede beste, '

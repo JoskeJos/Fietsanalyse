@@ -1,12 +1,70 @@
 import streamlit as st
 import numpy as np
 import html
+import json
+import os
+import requests
+from pathlib import Path
 from datetime import date
 from daganalyse import (toon_rit_analyse,
     normalised_power,
     beste_gemiddelde_vermogen,
     zone_kleur_voor_watt,
     format_duur,)
+
+
+def _wis_rit_uit_lokale_cache(rit_id):
+    cache_bestand = Path(__file__).parent / "ritten_cache.json"
+    if not cache_bestand.exists():
+        return None
+
+    try:
+        inhoud = json.loads(cache_bestand.read_text(encoding="utf-8"))
+        if isinstance(inhoud, list):
+            nieuwe_inhoud = [rit for rit in inhoud if rit.get("id") != rit_id]
+        elif isinstance(inhoud, dict) and isinstance(inhoud.get("trips"), list):
+            nieuwe_inhoud = {
+                **inhoud,
+                "trips": [rit for rit in inhoud["trips"] if rit.get("id") != rit_id],
+            }
+        else:
+            return "De lokale ritcache heeft een onbekend formaat."
+        cache_bestand.write_text(
+            json.dumps(nieuwe_inhoud, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        return f"De rit is verwijderd, maar de lokale cache kon niet worden bijgewerkt: {exc}"
+
+    return None
+
+
+def wis_rwgps_rit(rit_id):
+    api_key = os.environ.get("RWGPS_API_KEY", "")
+    auth_token = os.environ.get("RWGPS_AUTH_TOKEN", "")
+    try:
+        response = requests.delete(
+            f"https://ridewithgps.com/api/v1/trips/{rit_id}.json",
+            headers={
+                "x-rwgps-api-key": api_key,
+                "x-rwgps-auth-token": auth_token,
+                "Accept": "application/json",
+            },
+            timeout=30,
+        )
+    except requests.RequestException as exc:
+        return f"De rit kon niet worden verwijderd: {exc}"
+
+    if response.status_code != 404 and not 200 <= response.status_code < 300:
+        return f"De rit kon niet worden verwijderd (HTTP {response.status_code})."
+
+    gecachte_ritten = st.session_state.get("gecachete_ritten_lijst")
+    if isinstance(gecachete_ritten, list):
+        st.session_state["gecachete_ritten_lijst"] = [
+            rit for rit in gecachte_ritten if rit.get("id") != rit_id
+        ]
+
+    return _wis_rit_uit_lokale_cache(rit_id)
 
 
 def hoogte_meters_uit_metadata(rit):
@@ -435,7 +493,14 @@ def toon_agenda_pagina(ritten, inst, laad_rit_data_fn):
             st.rerun()
 
         if rit_meta:
-            toon_rit_analyse(rit_meta, rit_meta.get("name", "Ride with GPS Rit"), inst, laad_rit_data_fn, alle_ritten=ritten)
+            toon_rit_analyse(
+                rit_meta,
+                rit_meta.get("name", "Ride with GPS Rit"),
+                inst,
+                laad_rit_data_fn,
+                alle_ritten=ritten,
+                wis_rit_fn=wis_rwgps_rit,
+            )
         else:
             st.error("Rit niet gevonden.")
     elif ritten:
