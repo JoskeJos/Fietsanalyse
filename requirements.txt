@@ -1,0 +1,12 @@
+streamlit
+pandas
+numpy
+altair
+requests
+fastapi
+pydantic
+google-auth
+google-auth-oauthlib
+google-api-python-client
+Pillow
+pytesseract
