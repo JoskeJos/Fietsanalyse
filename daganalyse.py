@@ -349,6 +349,23 @@ def bereken_lr_balans(df):
     return None
 
 
+def haal_rpe(rit_meta):
+    """Geeft een geldige RPE-waarde (1-10) uit workout-data, of None."""
+    bronnen = [rit_meta]
+    if intervals_icu is not None:
+        bronnen.append(intervals_icu.haal_gegevens_voor_rit(rit_meta))
+
+    for bron in bronnen:
+        for sleutel in ("rpe", "perceived_exertion"):
+            try:
+                rpe = float(bron.get(sleutel))
+            except (AttributeError, TypeError, ValueError):
+                continue
+            if 1 <= rpe <= 10:
+                return rpe
+    return None
+
+
 def format_datum_nl(iso_datum):
     """2026-12-03 -> 03/12/2026"""
     d = pd.to_datetime(str(iso_datum or "")[:10], errors="coerce")
@@ -612,6 +629,7 @@ def toon_rit_analyse(
     lr_balans = bereken_lr_balans(df)
     if lr_balans is None and intervals_icu is not None:
         lr_balans = intervals_icu.haal_lr_balans(rit_meta)  # uit het originele FIT-bestand in Intervals.icu
+    rpe = haal_rpe(rit_meta)
 
     huidig_m = bereken_rit_metrics(df, rit_meta, inst, stats)
     with st.spinner("Vergelijken met de laatste 90 dagen..."):
@@ -661,7 +679,11 @@ def toon_rit_analyse(
         cx_kaart("Normaal vermogen (NP)", f"{stats['np']:.0f} W" if stats["np"] else "-", sub="surge-gewogen", medaille=med("np"), tip="<b>NP</b> — &quot;effectief&quot; vermogen: pikt uitvalpartijen eruit, eerlijkere maat voor zwaarte dan het platte gemiddelde."),
         cx_kaart("TSS", f"{stats['tss']:.0f}" if stats["tss"] else "-", sub="trainingsbelasting", medaille=med("tss"), tip="<b>TSS</b> — totale trainingsbelasting in punten; hoe zwaarder de rit, hoe hoger."),
         cx_kaart("Intensiteitsfactor (IF)", f"{stats['if']:.2f}" if stats["if"] else "-", sub="t.o.v. FTP", medaille=med("if"), tip="<b>IF</b> — hoe intensief de rit was vergeleken met je drempel."),
-        cx_kaart("Arbeid", f"{stats['kj']:.0f} kJ" if stats["kj"] else "-", medaille=med("kj")),
+        cx_kaart(
+            "RPE",
+            f"{rpe:g}" if rpe is not None else "-/-",
+            tip="RPE (1–10): Gevoelsmatige inspanning. 1 is zeer licht, 10 is maximale inspanning.",
+        ),
         cx_kaart("Links/rechts balans", f"{lr_balans[0]:.0f} / {lr_balans[1]:.0f} %" if lr_balans else "-/-", sub="links / rechts" if lr_balans else "niet gemeten"),
         cx_kaart("Hartslag", f"{df['heart_rate'].mean():.0f} / {df['heart_rate'].max():.0f} bpm" if hr_heeft else "-", sub="gem. / max", medaille=med("hr_gem")),
         cx_kaart("Cadans", f"{df['cadence'].mean():.0f} / {df['cadence'].max():.0f} rpm" if cad_heeft else "-", sub="gem. / max", medaille=med("cad_gem")),
