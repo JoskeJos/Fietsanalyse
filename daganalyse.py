@@ -353,7 +353,13 @@ def haal_rpe(rit_meta):
     """Geeft een geldige RPE-waarde (1-10) uit workout-data, of None."""
     bronnen = [rit_meta]
     if intervals_icu is not None:
-        bronnen.append(intervals_icu.haal_gegevens_voor_rit(rit_meta))
+        intervals_meta = {
+            "departed_at": rit_meta.get("departed_at"),
+            "start_date_local": rit_meta.get("start_date_local"),
+            "duration": rit_meta.get("duration"),
+            "distance": rit_meta.get("distance"),
+        }
+        bronnen.append(intervals_icu.haal_gegevens_voor_rit(intervals_meta))
 
     for bron in bronnen:
         for sleutel in ("rpe", "perceived_exertion"):
@@ -362,7 +368,7 @@ def haal_rpe(rit_meta):
             except (AttributeError, TypeError, ValueError):
                 continue
             if 1 <= rpe <= 10:
-                return rpe
+                return int(rpe) if rpe.is_integer() else rpe
     return None
 
 

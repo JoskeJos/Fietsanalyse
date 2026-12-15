@@ -29,12 +29,24 @@ API_KEY_WAARDE / ATHLETE_ID_WAARDE hieronder direct in.
 """
 
 import json
+import math
 import os
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import requests
+
+try:
+    import streamlit as st
+except ImportError:
+    st = None
+
+try:
+    from streamlit.errors import StreamlitSecretNotFoundError
+except ImportError:
+    class StreamlitSecretNotFoundError(Exception):
+        pass
 
 # ====================================================================================
 # CONFIG — pas hier zo nodig iets aan; verder hoef je niets te wijzigen.
@@ -98,6 +110,18 @@ def _waarde(soort):
         waarde = (os.environ.get(naam) or "").strip()
         if waarde:
             return waarde
+        if st is not None:
+            try:
+                waarde = (st.secrets.get(naam) or "").strip()
+            except (
+                StreamlitSecretNotFoundError,
+                AttributeError,
+                KeyError,
+                TypeError,
+            ):
+                continue
+            if waarde:
+                return waarde
     return ""
 
 
@@ -243,6 +267,7 @@ def _op_activity(rij):
         "lr": _vind_lr(rij),
         "tss": rij.get("icu_training_load"),
         "duur_sec": rij.get("moving_time"),
+        "afstand_m": rij.get("distance"),
         "_bewaard_op": time.time(),
     }
 
@@ -275,6 +300,57 @@ def _op_wellness(rij):
 # ====================================================================================
 # Publieke functies — deze gebruik je in analyse.py / daganalyse.py / ai_coach.py
 # ====================================================================================
+def _datum_voor_rit(rit_meta):
+    """Geeft de lokale YYYY-MM-DD uit departed_at/start_date_local."""
+    if not isinstance(rit_meta, dict):
+        return None
+    for sleutel in ("departed_at", "start_date_local", "datum"):
+        tekst = str(rit_meta.get(sleutel) or "").strip()
+        if not tekst:
+            continue
+        try:
+            return date.fromisoformat(tekst[:10]).isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+def _getal(waarde):
+    try:
+        getal = float(waarde)
+    except (TypeError, ValueError):
+        return None
+    return getal if math.isfinite(getal) and getal > 0 else None
+
+
+def _dichtstbijzijnde_rit(lijst, afstand, duur):
+    """Kiest op afstand, of anders op duur; geeft None als geen metriek bruikbaar is."""
+    if afstand is not None:
+        kandidaten = [
+            (rij, _getal(rij.get("afstand_m")))
+            for rij in lijst
+            if _getal(rij.get("afstand_m")) is not None
+        ]
+        if kandidaten:
+            def afstand_sleutel(item):
+                rij, cache_afstand = item
+                cache_duur = _getal(rij.get("duur_sec"))
+                duur_verschil = abs(cache_duur - duur) if cache_duur is not None and duur is not None else 0
+                return abs(cache_afstand - afstand), duur_verschil
+
+            return min(kandidaten, key=afstand_sleutel)[0]
+
+    if duur is not None:
+        kandidaten = [
+            (rij, _getal(rij.get("duur_sec")))
+            for rij in lijst
+            if _getal(rij.get("duur_sec")) is not None
+        ]
+        if kandidaten:
+            return min(kandidaten, key=lambda item: abs(item[1] - duur))[0]
+    return None
+
+
 def ververs_intervallen(forceer=False, start_datum=None, voortgang_cb=None):
     """Vult de lokale cache aan met nieuwe ritten/dagen van Intervals.icu.
 
@@ -341,12 +417,16 @@ def ververs_intervallen(forceer=False, start_datum=None, voortgang_cb=None):
 def haal_gegevens_voor_rit(rit_meta):
     """RPE / sRPE / l-r-balans / TSS voor één rit, UIT DE CACHE (geen API-verzoek).
 
-    rit_meta: dict zoals je ritten uit RideWithGPS: met 'departed_at' en liefst 'duration'.
-    Bij meerdere ritten op dezelfde dag wordt de rit met de dichtstbijzijnde duur gekozen.
+    rit_meta: dict zoals je ritten uit RideWithGPS: met 'departed_at' of
+    'start_date_local', en liefst 'distance' of 'duration'.
+    Bij meerdere ritten op dezelfde dag wordt eerst op afstand gematcht, daarna
+    op duur. De datum is de lokale YYYY-MM-DD in het tijdstempel (zonder UTC-conversie).
     Geeft {} terug als de datum niet in de cache zit.
     """
     ritten, _ = _lees_cache()
-    datum = (rit_meta.get("departed_at") or "")[:10]
+    datum = _datum_voor_rit(rit_meta)
+    if datum is None:
+        return {}
     lijst = ritten.get(datum) or []
     if not lijst:
         return {}
@@ -354,12 +434,11 @@ def haal_gegevens_voor_rit(rit_meta):
     if len(lijst) == 1:
         beste = lijst[0]
     else:
-        duur = float(rit_meta.get("duration") or 0)
-        beste = (
-            min(lijst, key=lambda r: abs((r.get("duur_sec") or 0) - duur))
-            if duur
-            else lijst[-1]
-        )
+        afstand = _getal(rit_meta.get("distance"))
+        duur = _getal(rit_meta.get("duration"))
+        beste = _dichtstbijzijnde_rit(lijst, afstand, duur)
+        if beste is None:
+            return {}
 
     return {k: v for k, v in beste.items() if not k.startswith("_")}
 
