@@ -35,6 +35,11 @@ try:
 except ImportError:
     toon_test_pagina = None
 
+try:
+    import intervals_icu
+except ImportError:
+    intervals_icu = None
+
 
 st.set_page_config(
     page_title="ApexVeloData - Trainingsanalyse",
@@ -52,6 +57,13 @@ RIT_DATA_CACHE_MAP = BASE_DIR / "rit_data_cache"
 
 initialiseer_atleet_state()
 
+if "intervals_icu_auto_sync_done" not in st.session_state:
+    st.session_state["intervals_icu_auto_sync_done"] = True
+    if intervals_icu is not None:
+        _, _, fout = intervals_icu.ververs_intervallen(forceer=False)
+        if fout:
+            st.warning(f"Intervals.icu automatisch synchroniseren mislukt: {fout}")
+
 st.markdown(
     """
     <style>
@@ -61,7 +73,6 @@ st.markdown(
         font-family: 'Inter', sans-serif;
     }
 
-    [data-testid="stSidebar"],
     [data-testid="stCollapseSidebar"],
     [data-testid="stToolbar"],
     [data-testid="stElementToolbar"] {
@@ -514,6 +525,7 @@ for idx, p_naam in enumerate(pagina_namen):
                 st.session_state.pop("actieve_rit_id", None)
             st.rerun()
 
+
 with nav_kols[7]:
     if st.button("🔄 Sync RWGPS", key="sync_rwgps_knop", width="stretch"):
         st.session_state.pop("gecachete_ritten_lijst", None)
@@ -590,3 +602,22 @@ elif actieve_pagina == "Test":
     else:
         st.markdown('<div class="sectie-titel">TEST</div>', unsafe_allow_html=True)
         st.info("Plaats het bestand 'test.py' in dezelfde map als 'app.py'")
+
+with st.sidebar:
+    if st.button("🔄 Intervals.icu verversen", key="sync_intervals_icu_knop"):
+        if intervals_icu is None:
+            st.error("Intervals.icu-module is niet beschikbaar.")
+            st.rerun()
+
+        with st.spinner("Intervals.icu verversen..."):
+            ritdatums, wellnessdagen, fout = intervals_icu.ververs_intervallen(
+                forceer=True
+            )
+        if fout:
+            st.error(fout)
+        else:
+            st.success(
+                f"Intervals.icu bijgewerkt: {ritdatums} ritdatums en "
+                f"{wellnessdagen} wellnessdagen."
+            )
+        st.rerun()
