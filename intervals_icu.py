@@ -105,11 +105,8 @@ def _geconfigureerd():
     return bool(_waarde("api_key") and _waarde("athlete_id"))
 
 
-def _headers():
-    return {
-        "Authorization": f'ApiKey {_waarde("api_key")}',
-        "Content-Type": "application/json",
-    }
+def _auth():
+    return ("API_KEY", _waarde("api_key"))
 
 
 # ====================================================================================
@@ -191,7 +188,7 @@ def _haal_activities(start_datum):
 
     eerste = requests.get(
         _url_activities(alle_velden, start_datum.isoformat()),
-        headers=_headers(),
+        auth=_auth(),
         timeout=TIMEOUT_SEC,
     )
     velden = alle_velden
@@ -199,7 +196,7 @@ def _haal_activities(start_datum):
         # Een van de l/r-kandidaatvelden bestaat blijkbaar niet: opnieuw zonder.
         eerste = requests.get(
             _url_activities(basis_velden, start_datum.isoformat()),
-            headers=_headers(),
+            auth=_auth(),
             timeout=TIMEOUT_SEC,
         )
         velden = basis_velden
@@ -213,7 +210,7 @@ def _haal_activities(start_datum):
         oudste = (batch[-1].get("start_date_local") or "")[:10]
         if not oudste:
             break
-        r = requests.get(_url_activities(velden, oudste), headers=_headers(), timeout=TIMEOUT_SEC)
+        r = requests.get(_url_activities(velden, oudste), auth=_auth(), timeout=TIMEOUT_SEC)
         if r.status_code != 200:
             break
         batch = r.json() or []
@@ -256,7 +253,7 @@ def _haal_wellness(start_datum):
         f"{BASIS_URL}/athlete/{_waarde('athlete_id')}/wellness"
         f"?oldest={start_datum.isoformat()}&fields={','.join(WELLNESS_VELDEN)}"
     )
-    r = requests.get(url, headers=_headers(), timeout=TIMEOUT_SEC)
+    r = requests.get(url, auth=_auth(), timeout=TIMEOUT_SEC)
     if r.status_code != 200:
         raise RuntimeError(f"Intervals.icu wellness: fout {r.status_code}")
     return r.json() or []
