@@ -350,26 +350,36 @@ def bereken_lr_balans(df):
 
 
 def haal_rpe(rit_meta):
-    """Geeft een geldige RPE-waarde (1-10) uit workout-data, of None."""
-    bronnen = [rit_meta]
-    if intervals_icu is not None:
-        intervals_meta = {
+    """Geeft (rpe_waarde_of_None, debug_tekst) terug."""
+    bronnen = [("rit_meta", rit_meta)]
+    debug = [f"departed={rit_meta.get('departed_at')!r}"]
+    if intervals_icu is None:
+        debug.append("intervals_icu=None")
+    else:
+        icu_res = intervals_icu.haal_gegevens_voor_rit({
             "departed_at": rit_meta.get("departed_at"),
             "start_date_local": rit_meta.get("start_date_local"),
             "duration": rit_meta.get("duration"),
             "distance": rit_meta.get("distance"),
-        }
-        bronnen.append(intervals_icu.haal_gegevens_voor_rit(intervals_meta))
-
-    for bron in bronnen:
-        for sleutel in ("rpe", "perceived_exertion"):
+        })
+        bronnen.append(("icu", icu_res))
+        debug.append(f"icu={icu_res!r}")
+        if hasattr(intervals_icu, "cache_statistiek"):
             try:
-                rpe = float(bron.get(sleutel))
-            except (AttributeError, TypeError, ValueError):
-                continue
-            if 1 <= rpe <= 10:
-                return int(rpe) if rpe.is_integer() else rpe
-    return None
+                debug.append(f"cache={intervals_icu.cache_statistiek()!r}")
+            except Exception as e:
+                debug.append(f"cache_err={e}")
+
+    for _, bron in bronnen:
+        if isinstance(bron, dict):
+            for sleutel in ("rpe", "perceived_exertion"):
+                try:
+                    rpe = float(bron.get(sleutel))
+                except (TypeError, ValueError):
+                    continue
+                if 1 <= rpe <= 10:
+                    return (int(rpe) if rpe.is_integer() else rpe), " | ".join(debug)
+    return None, " | ".join(debug)
 
 
 def format_datum_nl(iso_datum):
@@ -635,7 +645,7 @@ def toon_rit_analyse(
     lr_balans = bereken_lr_balans(df)
     if lr_balans is None and intervals_icu is not None:
         lr_balans = intervals_icu.haal_lr_balans(rit_meta)  # uit het originele FIT-bestand in Intervals.icu
-    rpe = haal_rpe(rit_meta)
+    rpe, rpe_debug = haal_rpe(rit_meta)
 
     huidig_m = bereken_rit_metrics(df, rit_meta, inst, stats)
     with st.spinner("Vergelijken met de laatste 90 dagen..."):
@@ -696,6 +706,8 @@ def toon_rit_analyse(
         cx_kaart("Max vermogen", f"{df['power'].max():.0f} W" if p_heeft else "-", medaille=med("p_max")),
     ]
     st.markdown(f'<div class="cx-grid">{"".join(kaarten)}</div>', unsafe_allow_html=True)
+    if rpe is None:
+        st.caption(f"RPE-diagnose: {rpe_debug}")
 
     if p_heeft:
         st.markdown(f'<div class="cx-kop">Vermogensanalyse <span>CP {cp:.0f} W · W\' {w_prime_kj:.1f} kJ</span></div>', unsafe_allow_html=True)
